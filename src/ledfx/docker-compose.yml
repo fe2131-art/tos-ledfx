@@ -1,0 +1,117 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # LedFx, packaged unmodified from the
+    # upstream project's official Docker Hub
+    # image ledfxorg/ledfx, version-pinned to
+    # the 2.2.1 tag for amd64 and arm64
+    # (verified from the Docker Hub API), not
+    # latest. Licence: GPL-3.0 (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); LedFx is
+    # developed by its upstream authors and
+    # its name is a trademark of its owner.
+    # It is a network LED effect engine: the
+    # web interface configures devices and
+    # virtuals and applies audio-reactive or
+    # static effects to LED strips and
+    # matrices on the LAN (WLED and similar).
+    # One container, one published port, no
+    # external database. Configuration, logs
+    # and cached images live in the TOS data
+    # folder below. No audio hardware is
+    # required to open the interface, create
+    # virtual devices and run effects; the
+    # image runs its own PulseAudio server
+    # with a virtual sink inside the
+    # container (its socket is not
+    # published). Automatic WLED discovery
+    # uses mDNS multicast, which does not
+    # cross the container network, so add
+    # devices manually by their LAN IP
+    # address; host networking is not used.
+    image: ledfxorg/ledfx:2.2.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # HTTP port only (8888 inside the
+    # container, an unprivileged port) at
+    # http://<NAS>:18955/. WARNING: there is
+    # NO authentication and the HTTP is
+    # unencrypted, so anyone who can reach
+    # this port can fully control LedFx and
+    # the LED devices it drives through its
+    # API. Trusted LAN only, never expose
+    # it to the internet (see the .lang,
+    # disclosed in all 26 languages). This
+    # is the only published port.
+    ports:
+      - "18955:8888"
+    # --offline is upstream's own switch to
+    # disable the Sentry crash logger and
+    # the automatic update check, so the
+    # packaged app sends no telemetry and
+    # makes no version-check requests.
+    command: ["--offline"]
+    # No credential is packaged (there is
+    # no login to protect; see the warning
+    # above). The settings are only the
+    # timezone and a loopback proxy bypass.
+    # Third-party API disclosure: with
+    # --offline the container sends nothing
+    # to the internet by itself. It only
+    # talks to the LED devices you add on
+    # your LAN (for example WLED, E1.31,
+    # DDP, Art-Net, LIFX, Nanoleaf or Hue
+    # devices at the addresses you enter),
+    # and, only if you configure them,
+    # optional integrations such as
+    # Spotify or now-playing album art
+    # (MusicBrainz) and image URLs you
+    # paste, which are fetched and cached.
+    # This is disclosed in the .lang in
+    # all 26 languages.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # Explicit unprivileged user: the ledfx
+    # user uid/gid 1000 that the image
+    # itself ships and already runs as by
+    # default (its home directory and the
+    # application files are owned by
+    # 1000:1000 in the image, verified).
+    # It binds the unprivileged port 8888
+    # and writes only its configuration
+    # folder and its PulseAudio socket
+    # under its home directory. No root,
+    # privileged mode, host networking or
+    # device access is needed.
+    user: "1000:1000"
+    # The one TOS data folder holds the
+    # LedFx configuration (config.json),
+    # its log file and cached images, so
+    # devices, virtuals, scenes and
+    # presets survive restarts and
+    # upgrades. Back the folder up with
+    # the rest of the NAS data; deleting
+    # the app and its data folder removes
+    # everything.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data/config:/home/ledfx/ledfx-config
+    # Healthcheck sends a real HTTP request
+    # to /api/info over bash's /dev/tcp
+    # (the image ships bash but no curl or
+    # wget; the probe returns success only
+    # when the API answers 200, verified
+    # live) and fails when nothing listens.
+    healthcheck:
+      test: ["CMD", "/usr/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8888; printf 'GET /api/info HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q ' 200 '"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18955
+    protocol: http
